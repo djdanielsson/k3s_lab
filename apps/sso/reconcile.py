@@ -189,8 +189,12 @@ def publish_secret(kube, destination, credential_dir, identity=None):
         value = hashlib.sha256(read_secret(credential_dir, source).encode()).hexdigest()
         desired[key] = base64.b64encode(value.encode()).decode()
     for key, source in destination.get("base64sha256", {}).items():
-        value = base64.b64encode(hashlib.sha256(read_secret(credential_dir, source).encode()).digest())
-        desired[key] = base64.b64encode(value).decode()
+        # oauth2-proxy requires cookie secrets to be exactly 16, 24, or 32
+        # bytes. A raw base64(sha256) digest is 44 chars and is rejected, so
+        # truncate to a 32-char (AES-256) value.
+        digest = hashlib.sha256(read_secret(credential_dir, source).encode()).digest()
+        value = base64.b64encode(digest).decode()[:32]
+        desired[key] = base64.b64encode(value.encode()).decode()
     if destination.get("adminEmails"):
         if identity is None:
             raise ReconcileError("Missing managed identity for admin roster")
