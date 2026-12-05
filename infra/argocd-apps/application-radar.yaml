@@ -8,7 +8,7 @@ spec:
   source:
     repoURL: https://skyhook-io.github.io/helm-charts
     chart: radar
-    targetRevision: 1.22.1
+    targetRevision: 1.22.2
     helm:
       values: |
         # Native OIDC; group claims map to Kubernetes RBAC in apps/sso/rbac.yaml.
