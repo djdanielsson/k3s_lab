@@ -37,14 +37,14 @@ IMAGES = {
         "image": "omnigent-server-opencode",
         "job": "omnigent-server-opencode-build",
         "arg": "SERVER_BASE_IMAGE",
-        "default_base": "ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.20.0",
+        "default_base": "ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.25.0",
     },
     "host": {
         "dockerfile": "Dockerfile.omnigent-host-opencode",
         "image": "omnigent-host-opencode",
         "job": "omnigent-host-opencode-build",
         "arg": "HOST_BASE_IMAGE",
-        "default_base": "ghcr.io/omnigent-ai/omnigent-host:v0.20.0",
+        "default_base": "ghcr.io/omnigent-ai/omnigent-host:v0.25.0",
     },
 }
 
@@ -105,6 +105,7 @@ def job_body(image: str, tag: str, ctx: str) -> dict:
                             f"--dockerfile={IMAGES[image]['dockerfile']}",
                             f"--destination={REGISTRY}/{IMAGES[image]['image']}:{tag}",
                             "--insecure",
+                            "--insecure-pull",
                             "--verbosity=info",
                             "--cache=true",
                             f"--cache-repo={REGISTRY}/{IMAGES[image]['image']}-cache",
@@ -138,13 +139,16 @@ def main() -> int:
     tag = "latest"
     only = None
     base_version = None
+    base_override = None
     for a in sys.argv[1:]:
         if a.startswith("--image="):
             only = a.split("=", 1)[1]
         elif a.startswith("--base-version="):
             base_version = a.split("=", 1)[1]
         elif a.startswith("--base="):
-            pass  # single-image override handled by editing the Dockerfile default
+            # Full base image ref (e.g. the in-cluster copy already built from
+            # the same upstream tag when ghcr.io is unreachable).
+            base_override = a.split("=", 1)[1]
         elif not a.startswith("--"):
             tag = a
 
@@ -152,7 +156,9 @@ def main() -> int:
     for image in targets:
         cfg = IMAGES[image]
         base = cfg["default_base"]
-        if base_version:
+        if base_override:
+            base = base_override
+        elif base_version:
             base = base.rsplit(":", 1)[0] + ":" + base_version
         # Rewrite the pinned default in a temporary copy so the context carries it.
         df_path = os.path.join(HERE, cfg["dockerfile"])

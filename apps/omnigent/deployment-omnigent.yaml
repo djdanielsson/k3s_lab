@@ -33,7 +33,7 @@ spec:
         # blocks and harness bindings, so an inference change has to roll the
         # pod too — a mounted ConfigMap updates on disk but the server parses
         # it once at boot.
-        checksum/omnigent-server-config: 2c0976c10eb616030ebbceeaabe39143c4e70ea4ae6113999f42843ff72f57b4
+        checksum/omnigent-server-config: 2dccd2afc980fbde344d26582840b65d788f866022394a1872558e6c249a74c2
         omnigent.io/restart-nonce: "2026-11-01T19:40Z"
     spec:
       serviceAccountName: omnigent

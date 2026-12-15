@@ -34,10 +34,12 @@ ARG OPENCODE_VERSION=1.18.0
 
 USER root
 RUN set -eu; \
-    curl -fsSL -o /tmp/install-harness-cli.sh \
-      "https://raw.githubusercontent.com/omnigent-ai/omnigent/${INSTALL_SCRIPT_REF}/deploy/docker/install-harness-cli.sh"; \
-    bash /tmp/install-harness-cli.sh "opencode@${OPENCODE_VERSION}"; \
-    rm -f /tmp/install-harness-cli.sh
+    if ! command -v opencode >/dev/null 2>&1; then \
+      curl -fsSL -o /tmp/install-harness-cli.sh \
+        "https://raw.githubusercontent.com/omnigent-ai/omnigent/${INSTALL_SCRIPT_REF}/deploy/docker/install-harness-cli.sh"; \
+      bash /tmp/install-harness-cli.sh "opencode@${OPENCODE_VERSION}"; \
+      rm -f /tmp/install-harness-cli.sh; \
+    fi
 
 # The script's own smoke check runs as root and as the non-root `sandbox` user
 # (uid 1000660000). Re-assert it, plus the version gate the runtime enforces
@@ -48,6 +50,26 @@ RUN set -eu; \
     /usr/local/bin/opencode --version; \
     setpriv --reuid=sandbox --regid=sandbox --clear-groups \
       env HOME=/sandbox /usr/local/bin/opencode --version
+
+# GPG signing for agent commits: the stock host image has no gpg, but the
+# sandbox imports the agent signing key from the runner Secret (AI_GPG_KEY,
+# straight from the gpg signing item's Notes) at host startup and signs every
+# commit/tag. Install gpg + agent (and pinentry for completeness; the signing
+# key itself is passphrase-less).
+RUN set -eu; \
+    if ! command -v gpg >/dev/null 2>&1; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends gnupg pinentry-curses; \
+      rm -rf /var/lib/apt/lists/*; \
+    fi; \
+    gpg --version | head -1
+
+# The startup hook is a source edit in the normal (non-editable) site-packages
+# install, like the patches below; the script asserts both anchors and compiles
+# the edited modules, so a moved anchor fails the build instead of shipping an
+# image whose agents still cannot sign.
+COPY patches/gpg-signing-host.py /tmp/gpg-signing-host.py
+RUN /opt/venv/bin/python /tmp/gpg-signing-host.py && rm -f /tmp/gpg-signing-host.py
 
 # ---------------------------------------------------------------------------
 # Cluster patch: make opencode-native launchable AND able to reach OpenCode Go

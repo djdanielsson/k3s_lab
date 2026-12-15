@@ -58,10 +58,11 @@ data:
         namespace: omnigent-sandboxes
         secret_name: omnigent-runner-llm
         # Pinned, not :latest: the host image carries the cluster source patches
-        # (subscription-codex-host.py, opencode-no-ask.py), so the running
-        # sandbox image must be addressable for rollback. Digest:
-        # sha256:69197a61f20e…
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.20.0-sub1
+        # (subscription-codex-host.py, opencode-no-ask.py, gpg-signing-host.py),
+        # so the running sandbox image must be addressable for rollback. Digest:
+        # sha256:1735f4357e30… (v0.20.0-sub4: GPG setup runs after the GitHub
+        # attribution so user.email is the signing key's UID email)
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.20.0-sub4
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.

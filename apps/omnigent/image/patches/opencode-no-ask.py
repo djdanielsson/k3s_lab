@@ -51,6 +51,9 @@ def main() -> int:
         return 1
 
     source = target.read_text(encoding="utf-8")
+    if PATCHED in source:
+        print("already patched")
+        return 0
     count = source.count(ANCHOR)
     if count != 1:
         print(
@@ -59,10 +62,6 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-
-    if PATCHED in source:
-        print("already patched")
-        return 0
 
     target.write_text(source.replace(ANCHOR, PATCHED), encoding="utf-8")
 
