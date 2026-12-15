@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: coredns
+  namespace: argocd
+spec:
+  project: k3s-lab
+  source:
+    repoURL: https://github.com/djdanielsson/k3s_lab
+    targetRevision: main
+    path: apps/coredns
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+  ignoreDifferences:
+    # k3s annotates the Deployment it ships as an Addon; keep those out of the diff.
+    - group: apps
+      kind: Deployment
+      name: coredns
+      namespace: kube-system
+      jsonPointers:
+        - /metadata/annotations
+        - /metadata/labels/objectset.rio.cattle.io~1hash

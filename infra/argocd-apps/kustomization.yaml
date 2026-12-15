@@ -28,6 +28,7 @@ resources:
   - application-cert-manager-issuers.yaml
   - application-ingress.yaml
   - application-dnsmasq.yaml
+  - application-coredns.yaml
   - application-external-secrets.yaml
   - application-eso-bitwarden.yaml
   - application-tailscale-operator.yaml
