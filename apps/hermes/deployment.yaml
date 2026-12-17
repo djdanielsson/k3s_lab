@@ -69,7 +69,7 @@ spec:
           securityContext:
             runAsUser: 0
         - name: configure-dashboard-sso
-          image: nousresearch/hermes-agent:latest@sha256:26b503759c276c8cfee55026e47d3153226f9c82ee6d5eec9c6be4ec4e79588a
+          image: nousresearch/hermes-agent:latest@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b
           command:
             - python3
             - /sso/configure-dashboard.py
@@ -102,7 +102,7 @@ spec:
           # digest-update PR whenever the build moves (no newer versioned tag is
           # cut between releases; e.g. v2026.8.31 was the newest tag while the
           # Sep 7 opencode-go fix lived only on `latest`).
-          image: nousresearch/hermes-agent:latest@sha256:26b503759c276c8cfee55026e47d3153226f9c82ee6d5eec9c6be4ec4e79588a
+          image: nousresearch/hermes-agent:latest@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b
           imagePullPolicy: IfNotPresent
           # Pass subcommand via args so the image entrypoint stays PID 1 and
           # s6 supervision stays active (do NOT override `command:`).
