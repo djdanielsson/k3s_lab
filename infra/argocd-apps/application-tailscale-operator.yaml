@@ -15,7 +15,7 @@ spec:
       values: |
         operator:
           image:
-            tag: v1.106.5
+            tag: v1.106.6
             pullPolicy: IfNotPresent
         operatorConfig:
           defaultTags:
