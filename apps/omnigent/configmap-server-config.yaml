@@ -60,9 +60,10 @@ data:
         # Pinned, not :latest: the host image carries the cluster source patches
         # (subscription-codex-host.py, opencode-no-ask.py, gpg-signing-host.py),
         # so the running sandbox image must be addressable for rollback. Digest:
-        # sha256:1735f4357e30… (v0.20.0-sub4: GPG setup runs after the GitHub
-        # attribution so user.email is the signing key's UID email)
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.20.0-sub4
+        # sha256:174f13db8464d117a9a64370b3462dd4c935543e0c2c146f2df20a897c44ae3b
+        # (v0.26.0-sub1: patches re-anchored for v0.26; GPG setup runs after the
+        # GitHub attribution so user.email is the signing key's UID email)
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.26.0-sub1
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.

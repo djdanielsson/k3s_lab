@@ -36,23 +36,27 @@ HELLO_ANCHOR = '                    "pi",\n                ],\n'
 HELLO_PATCHED = '                    "pi",\n                    "opencode-native",\n                ],\n'
 
 PROVIDER_ANCHOR = (
-    "        config = dict(build_opencode_provider_config(gateway))\n"
-    '        config["model"] = model_override\n'
+    "    config = maybe_merge_user_provider_config(config, include_user_mcp_servers=False)\n"
+    "    write_opencode_provider_config(\n"
 )
 PROVIDER_PATCHED = (
-    "        config = dict(build_opencode_provider_config(gateway))\n"
-    "        # Cluster patch: OpenCode Go requires a stable per-conversation\n"
-    "        # session id and a real client identity; the synthesized\n"
-    "        # @ai-sdk/openai-compatible provider carries neither.\n"
-    '        for _og_binding in (config.get("provider") or {}).values():\n'
-    '            _og_options = _og_binding.setdefault("options", {})\n'
-    '            _og_options.setdefault("headers", {}).update(\n'
-    "                {\n"
-    '                    "x-opencode-session": f"omnigent-{session_id}",\n'
-    '                    "x-opencode-client": "omnigent",\n'
-    "                }\n"
-    "            )\n"
-    '        config["model"] = model_override\n'
+    "    config = maybe_merge_user_provider_config(config, include_user_mcp_servers=False)\n"
+    "    # Cluster patch: OpenCode Go requires a stable per-conversation\n"
+    "    # session id and a real client identity; the synthesized\n"
+    "    # @opencode/ai/providers/openai-compatible provider carries neither.\n"
+    "    for _og_provider in (config.get(\"providers\") or {}).values():\n"
+    "        if not isinstance(_og_provider, dict):\n"
+    "            continue\n"
+    "        _og_models = _og_provider.get(\"models\")\n"
+    "        if not isinstance(_og_models, dict):\n"
+    "            continue\n"
+    "        for _og_model in _og_models.values():\n"
+    "            if isinstance(_og_model, dict):\n"
+    "                _og_headers = dict(_og_model.get(\"headers\") or {})\n"
+    "                _og_headers.setdefault(\"x-opencode-session\", f\"omnigent-{session_id}\")\n"
+    "                _og_headers.setdefault(\"x-opencode-client\", \"omnigent\")\n"
+    "                _og_model[\"headers\"] = _og_headers\n"
+    "    write_opencode_provider_config(\n"
 )
 
 

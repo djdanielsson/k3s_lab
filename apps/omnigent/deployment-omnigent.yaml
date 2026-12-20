@@ -33,7 +33,7 @@ spec:
         # blocks and harness bindings, so an inference change has to roll the
         # pod too — a mounted ConfigMap updates on disk but the server parses
         # it once at boot.
-        checksum/omnigent-server-config: 2dccd2afc980fbde344d26582840b65d788f866022394a1872558e6c249a74c2
+        checksum/omnigent-server-config: 923d00caea914e5b68065ac4ac0de1dacfed14ea8f92de36c1e70faaa4bd7199
         omnigent.io/restart-nonce: "2026-11-01T19:40Z"
     spec:
       serviceAccountName: omnigent
@@ -84,7 +84,10 @@ spec:
           # (both source patches still hit their anchors). Digest:
           # sha256:60006dd7d495…; the v0.19.0-sub2 image
           # (sha256:4f3127ce6d96…) stays in the registry as the rollback handle.
-          image: registry.registry.svc:5000/omnigent-server-opencode:v0.20.0-sub1
+          # v0.26.0-sub1 re-applies the same patches to the v0.26.0 base
+          # (all anchors updated for v0.26). Digest:
+          # sha256:f34351cea249db6bc5748a77ea6a362af9256e9e162c56dd7dd0e37484442090
+          image: registry.registry.svc:5000/omnigent-server-opencode:v0.26.0-sub1
           imagePullPolicy: Always
           env:
             - name: OMNIGENT_CONFIG

@@ -5,9 +5,9 @@ an empty stdin, so Python exits 0 having done nothing and the build still goes
 green over an unpatched image. Every patch in this directory is a real context
 file for that reason.
 
-What it changes — `omnigent/runner/native/orchestration.py`:
+What it changes — `omnigent/harnesses/opencode_native/provider.py`:
 
-    config["permission"] = "ask"          ->   "allow" (env-overridable)
+    ASK_ALL_PERMISSIONS effect "ask" -> env-overridable "allow"
 
 Upstream sets "ask" deliberately: opencode's enforcement is reactive (there is
 no pre-tool hook), so forcing every tool call to prompt is what routes the call
@@ -32,20 +32,19 @@ import pathlib
 import shutil
 import sys
 
-ANCHOR = '        config["permission"] = "ask"\n'
+ANCHOR = 'ASK_ALL_PERMISSIONS: list[dict[str, str]] = [{"action": "*", "resource": "*", "effect": "ask"}]\n'
 PATCHED = (
-    "        # Cluster patch: an unattended session must not block on TUI\n"
-    "        # permission modals. Upstream forces \"ask\" so the reactive gate\n"
-    "        # routes tool calls through the policy engine; see\n"
-    "        # patches/opencode-no-ask.py for the trade-off.\n"
-    '        config["permission"] = os.environ.get('
-    '"OMNIGENT_OPENCODE_PERMISSION", "allow")\n'
+    "# Cluster patch: default to no TUI permission prompts for unattended\n"
+    "# sessions; OMNIGENT_OPENCODE_PERMISSION=ask restores upstream's ask-all.\n"
+    "ASK_ALL_PERMISSIONS: list[dict[str, str]] = [\n"
+    '    {"action": "*", "resource": "*", "effect": os.environ.get("OMNIGENT_OPENCODE_PERMISSION", "allow")}\n'
+    "]\n"
 )
 
 
 def main() -> int:
     root = next(pathlib.Path("/opt/venv/lib").glob("python3.*/site-packages/omnigent"))
-    target = root / "runner" / "native" / "orchestration.py"
+    target = root / "harnesses" / "opencode_native" / "provider.py"
     if not target.is_file():
         print(f"FAIL: {target} not found", file=sys.stderr)
         return 1
@@ -57,8 +56,8 @@ def main() -> int:
     count = source.count(ANCHOR)
     if count != 1:
         print(
-            f"FAIL: expected exactly one {ANCHOR.strip()!r} anchor, found {count}. "
-            "Upstream moved the permission assignment; re-derive the patch.",
+            f"FAIL: expected exactly one ASK_ALL_PERMISSIONS anchor, found {count}. "
+            "Upstream moved the permission ruleset; re-derive the patch.",
             file=sys.stderr,
         )
         return 1
@@ -70,7 +69,7 @@ def main() -> int:
         shutil.rmtree(cache, ignore_errors=True)
 
     patched = target.read_text(encoding="utf-8")
-    if 'OMNIGENT_OPENCODE_PERMISSION' not in patched or ANCHOR in patched:
+    if "OMNIGENT_OPENCODE_PERMISSION" not in patched or ANCHOR in patched:
         print("FAIL: patch did not apply cleanly", file=sys.stderr)
         return 1
 

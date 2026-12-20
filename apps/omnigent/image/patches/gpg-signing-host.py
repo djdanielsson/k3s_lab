@@ -188,6 +188,23 @@ CONNECT_PREV_B = """    from omnigent.git_credential_github import (
     configure_host_gpg_signing()
     configure_host_git(server_url, identity.host_id)"""
 
+# v0.26 host/connect.py: GitHub setup is begin_host_github_setup() + finish(),
+# not configure_host_git(). Add the import and call the GPG hook right after
+# finish_github_setup() so the signing key's UID email still wins.
+CONNECT_V026_IMPORT = "    from omnigent.git_credential_github import begin_host_github_setup, start_host_gh_refresh"
+CONNECT_V026_IMPORT_FINAL = """    from omnigent.git_credential_github import (
+        begin_host_github_setup,
+        configure_host_gpg_signing,
+        start_host_gh_refresh,
+    )"""
+CONNECT_V026_CALL_OLD = "    finish_github_setup()\n"
+CONNECT_V026_CALL_FINAL = """    finish_github_setup()
+    # Import the sandbox GPG signing key (when the runner Secret carries
+    # AI_GPG_KEY) and enable signed commits/tags. Runs after the GitHub
+    # attribution so a signed commit carries the key's UID email.
+    configure_host_gpg_signing()
+"""
+
 MAIN_ANCHOR = "\n\ndef main(argv: list[str] | None = None) -> int:\n"
 FUNC_MARKER = "def configure_host_gpg_signing() -> None:"
 MAIN_MARKER = "def main(argv: list[str] | None = None) -> int:"
@@ -215,10 +232,14 @@ def main() -> int:
     # The connect.py call site: insert on a fresh image, or upgrade either
     # earlier revision (call before configure_host_git) to the final ordering.
     if "configure_host_gpg_signing" not in connect_src:
-        if connect_src.count(CONNECT_OLD) != 1:
-            print(f"FATAL: configure_host_git anchor not found exactly once in {CONNECT_MOD}")
+        if connect_src.count(CONNECT_V026_IMPORT) == 1 and connect_src.count(CONNECT_V026_CALL_OLD) == 1:
+            connect_src = connect_src.replace(CONNECT_V026_IMPORT, CONNECT_V026_IMPORT_FINAL, 1)
+            connect_src = connect_src.replace(CONNECT_V026_CALL_OLD, CONNECT_V026_CALL_FINAL, 1)
+        elif connect_src.count(CONNECT_OLD) == 1:
+            connect_src = connect_src.replace(CONNECT_OLD, CONNECT_FINAL, 1)
+        else:
+            print(f"FATAL: GitHub setup anchor not found exactly once in {CONNECT_MOD}")
             return 1
-        connect_src = connect_src.replace(CONNECT_OLD, CONNECT_FINAL, 1)
     elif CONNECT_PREV_B in connect_src:
         connect_src = connect_src.replace(CONNECT_PREV_B, CONNECT_FINAL, 1)
     elif CONNECT_PREV_A in connect_src:
@@ -233,13 +254,17 @@ def main() -> int:
         print("FATAL: function missing after patch")
         return 1
     connect_final_src = CONNECT_MOD.read_text()
-    if "    configure_host_gpg_signing()\n" not in connect_final_src:
+    call_marker = "    configure_host_gpg_signing()\n"
+    if call_marker not in connect_final_src:
         print("FATAL: call site missing after patch")
         return 1
-    if connect_final_src.index("configure_host_git(server_url, identity.host_id)") > connect_final_src.index(
-        "    configure_host_gpg_signing()\n"
+    order_anchor = "configure_host_git(server_url, identity.host_id)"
+    if order_anchor not in connect_final_src:
+        order_anchor = "finish_github_setup()"
+    if order_anchor not in connect_final_src or connect_final_src.index(order_anchor) > connect_final_src.index(
+        call_marker
     ):
-        print("FATAL: GPG hook must be called AFTER configure_host_git (key UID email must win)")
+        print("FATAL: GPG hook must be called AFTER GitHub attribution (key UID email must win)")
         return 1
     print("ok: GPG signing hook installed in host module")
     return 0

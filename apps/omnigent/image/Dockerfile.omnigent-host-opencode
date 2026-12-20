@@ -30,7 +30,7 @@ FROM ${HOST_BASE_IMAGE}
 # Pin the script to the same upstream tag as the base image when you pin the
 # base; `main` tracks the same code the official image is built from.
 ARG INSTALL_SCRIPT_REF=main
-ARG OPENCODE_VERSION=1.18.0
+ARG OPENCODE_VERSION=2.0.32
 
 USER root
 RUN set -eu; \
@@ -43,7 +43,7 @@ RUN set -eu; \
 
 # The script's own smoke check runs as root and as the non-root `sandbox` user
 # (uid 1000660000). Re-assert it, plus the version gate the runtime enforces
-# (opencode_native.client: >=1.17.7,<1.19.0), so a bad base or a moved default
+# (opencode_native.client: >=2.0.18,<2.1.0), so a bad base or a moved default
 # fails the build instead of the first session.
 RUN set -eu; \
     command -v opencode >/dev/null; \

@@ -10,10 +10,10 @@ The server image asserts the picker patch and the Vault cipher at build time
 A green build is therefore evidence, not just pushed layers.
 
 Usage:
-    python3 build-in-cluster.py v0.20.0-sub1                        # both images
-    python3 build-in-cluster.py v0.20.0-sub1 --image=host
-    python3 build-in-cluster.py v0.20.0-sub1 --base=ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.20.0
-    python3 build-in-cluster.py v0.20.0-sub1 --base-version=v0.20.0  # rewrites both bases
+    python3 build-in-cluster.py v0.26.0-sub1                        # both images
+    python3 build-in-cluster.py v0.26.0-sub1 --image=host
+    python3 build-in-cluster.py v0.26.0-sub1 --base=ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.26.0
+    python3 build-in-cluster.py v0.26.0-sub1 --base-version=v0.26.0  # rewrites both bases
 """
 from __future__ import annotations
 
@@ -37,14 +37,14 @@ IMAGES = {
         "image": "omnigent-server-opencode",
         "job": "omnigent-server-opencode-build",
         "arg": "SERVER_BASE_IMAGE",
-        "default_base": "ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.25.0",
+        "default_base": "ghcr.io/omnigent-ai/omnigent-server-kubernetes:v0.26.0",
     },
     "host": {
         "dockerfile": "Dockerfile.omnigent-host-opencode",
         "image": "omnigent-host-opencode",
         "job": "omnigent-host-opencode-build",
         "arg": "HOST_BASE_IMAGE",
-        "default_base": "ghcr.io/omnigent-ai/omnigent-host:v0.25.0",
+        "default_base": "ghcr.io/omnigent-ai/omnigent-host:v0.26.0",
     },
 }
 
