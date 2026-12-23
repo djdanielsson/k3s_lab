@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: share-caretrack
+  namespace: caretrack
+  annotations:
+    tailscale.com/tags: "tag:k3s,tag:share-caretrack"
+    gethomepage.dev/enabled: "false"
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - share-caretrack.tail7f3c08.ts.net
+  defaultBackend:
+    service:
+      name: web
+      port:
+        number: 80

@@ -1,0 +1,83 @@
+# The share broker controller/CLI. The script is mounted from a ConfigMap into
+# /app/share.py; the allowlist ConfigMap is mounted at /etc/share/apps.json.
+# The CLI runs in this same pod with the same ServiceAccount:
+#   kubectl -n share exec deploy/share-broker -- python3 /app/share.py ...
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: share-broker
+  namespace: share
+  labels:
+    app: share-broker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: share-broker
+  template:
+    metadata:
+      labels:
+        app: share-broker
+    spec:
+      serviceAccountName: share-broker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: broker
+          image: docker.io/library/python:3.12-slim
+          command:
+            - python3
+            - /app/share.py
+          args:
+            - serve
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: SHARE_APPS_PATH
+              value: /etc/share/apps.json
+            - name: CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: share-broker-oauth
+                  key: client_id
+            - name: CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: share-broker-oauth
+                  key: client_secret
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: allowlist
+              mountPath: /etc/share
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: script
+          configMap:
+            name: share-broker-script
+        - name: allowlist
+          configMap:
+            name: share-apps

@@ -34,6 +34,7 @@ resources:
   - application-tailscale-operator.yaml
   - application-tailscale-oauth.yaml
   - application-tailscale-ingress.yaml
+  - application-share.yaml
   - application-hermes.yaml
   - application-admin-access.yaml
   - application-argocd-apps.yaml

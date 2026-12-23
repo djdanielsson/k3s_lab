@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: share-flock-health
+  namespace: flock-health
+  annotations:
+    tailscale.com/tags: "tag:k3s,tag:share-flock-health"
+    gethomepage.dev/enabled: "false"
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - share-flock-health.tail7f3c08.ts.net
+  defaultBackend:
+    service:
+      name: flock-health
+      port:
+        number: 80

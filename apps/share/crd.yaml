@@ -1,0 +1,91 @@
+# Share is the single CRD owned by the share broker. Objects live in namespace
+# share; the allowlist ConfigMap (share-apps) is the boundary on what can be
+# shared.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: shares.share.danielsson.us.com
+spec:
+  group: share.danielsson.us.com
+  scope: Namespaced
+  names:
+    plural: shares
+    singular: share
+    kind: Share
+    listKind: ShareList
+    shortNames:
+      - shr
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: App
+          type: string
+          jsonPath: .spec.app
+        - name: Recipient
+          type: string
+          jsonPath: .spec.recipient
+        - name: State
+          type: string
+          jsonPath: .status.state
+        - name: Expires
+          type: string
+          jsonPath: .status.expiresAt
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required:
+                - app
+                - recipient
+                - hours
+              properties:
+                app:
+                  type: string
+                  minLength: 1
+                recipient:
+                  type: string
+                  minLength: 1
+                hours:
+                  type: integer
+                  minimum: 1
+                  maximum: 72
+                note:
+                  type: string
+                revoked:
+                  type: boolean
+                  default: false
+            status:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum:
+                    - Pending
+                    - Active
+                    - Expired
+                    - Revoked
+                    - Failed
+                shareId:
+                  type: string
+                hostname:
+                  type: string
+                createdAt:
+                  type: string
+                  format: date-time
+                expiresAt:
+                  type: string
+                  format: date-time
+                keyId:
+                  type: string
+                deviceId:
+                  type: string
+                deviceName:
+                  type: string
+                message:
+                  type: string
