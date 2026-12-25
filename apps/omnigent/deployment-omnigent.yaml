@@ -34,7 +34,7 @@ spec:
         # pod too — a mounted ConfigMap updates on disk but the server parses
         # it once at boot.
         checksum/omnigent-server-config: 8590e18a4dc4b685b7297002d7b19ecd7f15fd62cc61154ead1bf5e372df0bde
-        omnigent.io/restart-nonce: "2026-11-01T19:40Z"
+        omnigent.io/restart-nonce: "2026-12-25T05:00Z"
     spec:
       serviceAccountName: omnigent
       initContainers:
@@ -90,7 +90,7 @@ spec:
           # v0.27.0-sub1 re-bases the same patches on upstream v0.27.0 and adds the
           # custom Harness² harness (harness2-omnigent rust-runtime, community
           # harness entry point). Digest:
-          # sha256:79dcf2acfd5deace6fc848e2898b08965af50c1554d09eeebf60761cfdbd0585
+          # sha256:4282e9b54c526a3ba75a346922d4581932b016bd9c804cb75d832ad81b4fd90b
           image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub1
           imagePullPolicy: Always
           env:

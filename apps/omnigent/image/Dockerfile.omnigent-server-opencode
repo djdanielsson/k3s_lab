@@ -85,6 +85,13 @@ RUN /opt/venv/bin/python /tmp/codex-catalog-metadata.py
 # `omnigent.community.harness` entry point registers the harness module path,
 # picker row (label "Harness²") and spawn-env builder. The runner side (the
 # harness process itself plus h2-native) lives in the host image.
+#
+# The server package is an EDITABLE install rooted at /build/omnigent, so the
+# wheel's own `omnigent/` namespace directory must not be left in site-packages:
+# it shadows the editable package (omnigent.__file__ becomes None and the
+# server dies at startup in thread_pool_watchdog). Move the module into the
+# repo tree's community/harness dir and delete the namespace dir; the dist-info
+# (entry point metadata) stays in site-packages.
 ARG HARNESS2_REF=9ada1061a177511aee5526bfb08df98a173d8aca
 RUN set -eu; \
     mkdir -p /tmp/h2; \
@@ -92,7 +99,10 @@ RUN set -eu; \
       | tar xz -C /tmp/h2 --strip-components=1; \
     /opt/venv/bin/pip install --no-cache-dir /tmp/h2; \
     rm -rf /tmp/h2; \
-    /opt/venv/bin/python -c "from omnigent.harness_plugins import harness_modules, harness_catalog; assert harness_modules().get('harness2') == 'omnigent.community.harness.harness2.app'; assert any(r['id'] == 'harness2' for r in harness_catalog()); print('harness2 registered in harness catalog')"
+    H2SITE=$(/opt/venv/bin/python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"); \
+    cp -r "$H2SITE/omnigent/community/harness/harness2" /build/omnigent/community/harness/harness2; \
+    rm -rf "$H2SITE/omnigent"; \
+    /opt/venv/bin/python -c "import omnigent; assert omnigent.__file__ == '/build/omnigent/__init__.py', omnigent.__file__; from omnigent.harness_plugins import harness_modules, harness_catalog; import omnigent.community.harness.harness2.app; assert harness_modules().get('harness2') == 'omnigent.community.harness.harness2.app'; assert any(r['id'] == 'harness2' for r in harness_catalog()); print('harness2 registered in harness catalog')"
 
 # Prove BOTH assertions against the built image: the catalog has an
 # opencode-native row, and the Vault cipher is wired (hvac importable, client
