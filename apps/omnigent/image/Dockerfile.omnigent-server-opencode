@@ -92,7 +92,7 @@ RUN /opt/venv/bin/python /tmp/codex-catalog-metadata.py
 # server dies at startup in thread_pool_watchdog). Move the module into the
 # repo tree's community/harness dir and delete the namespace dir; the dist-info
 # (entry point metadata) stays in site-packages.
-ARG HARNESS2_REF=8b1de09e7385395980532ee00bee1bc8ec90f56c
+ARG HARNESS2_REF=975e71befecc7c81fa2c41fbc847fc805718546f
 RUN set -eu; \
     mkdir -p /tmp/h2; \
     curl -fsSL "https://github.com/djdanielsson/self-updating-harness-omnigent/archive/${HARNESS2_REF}.tar.gz" \
