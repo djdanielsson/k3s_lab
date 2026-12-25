@@ -36,7 +36,7 @@ ARG OPENCODE_VERSION=2.0.32
 # rust-runtime branch: pinned commit. The same commit supplies both the Python
 # wheel (Python adapter + turn loop) and the `h2-native` Rust binary documented
 # in docs/native.md. Bump the ref to move the harness.
-ARG HARNESS2_REF=9ada1061a177511aee5526bfb08df98a173d8aca
+ARG HARNESS2_REF=fe372bd945e17e4fee01b156e9559c22cd8d4970
 
 # ---------------------------------------------------------------------------
 # Stage 1: compile the Rust native runtime (h2-native). Its own stage so the
@@ -170,6 +170,16 @@ RUN set -eu; \
 COPY --from=h2native /src/native/target/release/h2-native /usr/local/bin/h2-native
 COPY patches/harness2-host.py /tmp/harness2-host.py
 RUN /opt/venv/bin/python /tmp/harness2-host.py && rm -f /tmp/harness2-host.py
+# Opt-in Ratatui pane in the Omnigent web Terminal tab (docs/omnigent.md,
+# "Open the same conversation in Terminal"): the harness installer hooks the
+# runner's _auto_create_repl_terminal so harness2 sessions with an explicitly
+# unsandboxed os_env get the native terminal instead of `omnigent attach`.
+# The host already ships tmux 3.5a (>=3.3). It refuses a conflicting hook or
+# an unexpected Omnigent version, failing the build loudly.
+RUN set -eu; \
+    /opt/venv/bin/python -m harness2.install_omnigent_terminal --install; \
+    grep -q "from harness2.omnigent_terminal import prepare_pane" \
+      /opt/venv/lib/python3.12/site-packages/omnigent/runner/native/orchestration.py
 RUN set -eu; \
     test -x /usr/local/bin/h2-native; \
     /usr/local/bin/h2-native --version; \

@@ -33,8 +33,8 @@ spec:
         # blocks and harness bindings, so an inference change has to roll the
         # pod too — a mounted ConfigMap updates on disk but the server parses
         # it once at boot.
-        checksum/omnigent-server-config: 8590e18a4dc4b685b7297002d7b19ecd7f15fd62cc61154ead1bf5e372df0bde
-        omnigent.io/restart-nonce: "2026-12-25T05:00Z"
+        checksum/omnigent-server-config: f45a60a3160cb69053ecf84181c6f2daa5cee23c9a76b0d4d1c358a74beccf55
+        omnigent.io/restart-nonce: "2026-12-25T13:20Z"
     spec:
       serviceAccountName: omnigent
       initContainers:
@@ -91,7 +91,11 @@ spec:
           # custom Harness² harness (harness2-omnigent rust-runtime, community
           # harness entry point). Digest:
           # sha256:4282e9b54c526a3ba75a346922d4581932b016bd9c804cb75d832ad81b4fd90b
-          image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub1
+          # v0.27.0-sub2 tracks harness2-omnigent rust-runtime @ fe372bd (the
+          # harness update adds the Ratatui Terminal-tab hook on the host side;
+          # server rebuilt on the same harness commit). Digest:
+          # sha256:b9cb6ff74d32cdddd49852947e88ea64beaaa0f8e683ecb6ad28128ce2259448
+          image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub2
           imagePullPolicy: Always
           env:
             - name: OMNIGENT_CONFIG
