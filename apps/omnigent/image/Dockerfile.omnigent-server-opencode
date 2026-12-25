@@ -78,6 +78,22 @@ RUN /opt/venv/bin/python /tmp/subscription-managed.py
 COPY patches/codex-catalog-metadata.py /tmp/codex-catalog-metadata.py
 RUN /opt/venv/bin/python /tmp/codex-catalog-metadata.py
 
+# ---------------------------------------------------------------------------
+# Custom harness: Harness² (harness2-omnigent, rust-runtime branch).
+# The server reads agent specs and owns the harness registry/picker, so the
+# community package must be installed here too: its
+# `omnigent.community.harness` entry point registers the harness module path,
+# picker row (label "Harness²") and spawn-env builder. The runner side (the
+# harness process itself plus h2-native) lives in the host image.
+ARG HARNESS2_REF=9ada1061a177511aee5526bfb08df98a173d8aca
+RUN set -eu; \
+    mkdir -p /tmp/h2; \
+    curl -fsSL "https://github.com/djdanielsson/self-updating-harness-omnigent/archive/${HARNESS2_REF}.tar.gz" \
+      | tar xz -C /tmp/h2 --strip-components=1; \
+    /opt/venv/bin/pip install --no-cache-dir /tmp/h2; \
+    rm -rf /tmp/h2; \
+    /opt/venv/bin/python -c "from omnigent.harness_plugins import harness_modules, harness_catalog; assert harness_modules().get('harness2') == 'omnigent.community.harness.harness2.app'; assert any(r['id'] == 'harness2' for r in harness_catalog()); print('harness2 registered in harness catalog')"
+
 # Prove BOTH assertions against the built image: the catalog has an
 # opencode-native row, and the Vault cipher is wired (hvac importable, client
 # constructed). This is a real context file, not a heredoc — Kaniko silently

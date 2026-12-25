@@ -1,0 +1,24 @@
+# Built-in agent for the custom Harness² harness (harness2-omnigent,
+# rust-runtime branch). OMNIGENT_BUILTIN_AGENT_DIRS points the server at the
+# mounted file, so this shows up in GET /v1/agents as `harness2.yaml`'s stem.
+# Model endpoint/credentials come from the runner env (H2_* in
+# external-secret-runner.yaml), not from this spec.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: omnigent-agent-harness2
+  namespace: omnigent
+data:
+  harness2-ui.yaml: |
+    name: harness2-ui
+    prompt: |
+      Help the user with their coding task in the selected workspace.
+      Use the available Omnigent tools for workspace access.
+      Report what changed, which checks ran, and any remaining blockers.
+    executor:
+      harness: harness2
+    os_env:
+      type: caller_process
+      cwd: .
+      sandbox:
+        type: none

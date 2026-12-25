@@ -30,10 +30,11 @@ os.environ.setdefault("OMNIGENT_CREDENTIAL_VAULT_KEY", "buildcheck")
 import omnigent.harness_plugins as hp  # noqa: E402
 
 rows = sorted({r["id"] for r in hp.harness_catalog()})
-if "opencode-native" not in rows:
-    print(f"FATAL: opencode-native missing from harness_catalog: {rows}")
-    sys.exit(1)
-print("ok: harness_catalog contains opencode-native")
+for required in ("opencode-native", "harness2"):
+    if required not in rows:
+        print(f"FATAL: {required} missing from harness_catalog: {rows}")
+        sys.exit(1)
+print("ok: harness_catalog contains opencode-native and harness2")
 
 # 2. vault credential cipher
 from omnigent.stores.credential_store.vault_cipher import (  # noqa: E402

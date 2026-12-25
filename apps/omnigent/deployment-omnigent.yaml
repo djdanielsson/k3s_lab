@@ -33,7 +33,7 @@ spec:
         # blocks and harness bindings, so an inference change has to roll the
         # pod too — a mounted ConfigMap updates on disk but the server parses
         # it once at boot.
-        checksum/omnigent-server-config: beca7c35115d8780596f3827d0d18095d48c812ff77b4f3834349b72c1a2a381
+        checksum/omnigent-server-config: 8590e18a4dc4b685b7297002d7b19ecd7f15fd62cc61154ead1bf5e372df0bde
         omnigent.io/restart-nonce: "2026-11-01T19:40Z"
     spec:
       serviceAccountName: omnigent
@@ -87,11 +87,19 @@ spec:
           # v0.26.0-sub1 re-applies the same patches to the v0.26.0 base
           # (all anchors updated for v0.26). Digest:
           # sha256:f34351cea249db6bc5748a77ea6a362af9256e9e162c56dd7dd0e37484442090
-          image: registry.registry.svc:5000/omnigent-server-opencode:v0.26.0-sub1
+          # v0.27.0-sub1 re-bases the same patches on upstream v0.27.0 and adds the
+          # custom Harness² harness (harness2-omnigent rust-runtime, community
+          # harness entry point). Digest:
+          # sha256:79dcf2acfd5deace6fc848e2898b08965af50c1554d09eeebf60761cfdbd0585
+          image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub1
           imagePullPolicy: Always
           env:
             - name: OMNIGENT_CONFIG
               value: /data/server-config.yaml
+            # Custom harness Harness²: mount the agent spec so the harness2
+            # picker row ships with a ready built-in agent.
+            - name: OMNIGENT_BUILTIN_AGENT_DIRS
+              value: /etc/omnigent/agents/harness2-ui.yaml
             - name: OMNIGENT_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: {name: sso-oidc, key: client-secret}
@@ -139,6 +147,10 @@ spec:
               mountPath: /etc/omnigent/codex-models.json
               subPath: codex-models.json
               readOnly: true
+            - name: harness2-agent
+              mountPath: /etc/omnigent/agents/harness2-ui.yaml
+              subPath: harness2-ui.yaml
+              readOnly: true
       volumes:
         - name: server-config
           configMap:
@@ -149,6 +161,9 @@ spec:
         - name: codex-catalog
           configMap:
             name: omnigent-codex-catalog
+        - name: harness2-agent
+          configMap:
+            name: omnigent-agent-harness2
         - name: sso-identity
           secret:
             secretName: sso-oidc

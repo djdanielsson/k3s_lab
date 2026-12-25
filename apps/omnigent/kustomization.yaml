@@ -11,6 +11,7 @@ resources:
   - configmap-config.yaml
   - configmap-server-config.yaml
   - configmap-codex-catalog.yaml
+  - configmap-agent-harness2.yaml
   - pvc-artifacts.yaml
   - pvc-pg-data.yaml
   - pvc-codex-home.yaml

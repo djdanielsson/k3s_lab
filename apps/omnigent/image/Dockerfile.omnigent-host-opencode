@@ -18,17 +18,47 @@
 #
 # The base tag and the script ref are ARGs so a version bump is one --build-arg.
 #
-# PINNED, not `:latest`. Renovate's Dependency Dashboard shows this Dockerfile
+# Pinned, not `:latest`. Renovate's Dependency Dashboard shows this Dockerfile
 # with NO detected dependency while the base is a mutable tag — there is no
 # version to compare against, so an available upgrade is simply invisible. The
 # pin below is the version already running (verified: ghcr's `latest` and
 # `v0.19.0` shared the index digest sha256:eb0ab8dc… at the time of pinning), so
 # pinning changes nothing in the image and everything for the update feed.
 ARG HOST_BASE_IMAGE=ghcr.io/omnigent-ai/omnigent-host:v0.27.0
-FROM ${HOST_BASE_IMAGE}
+ARG RUST_BUILDER_IMAGE=docker.io/library/rust:1.88-bookworm
 
 # Pin the script to the same upstream tag as the base image when you pin the
 # base; `main` tracks the same code the official image is built from.
+ARG INSTALL_SCRIPT_REF=main
+ARG OPENCODE_VERSION=2.0.32
+
+# Harness² (https://github.com/djdanielsson/self-updating-harness-omnigent),
+# rust-runtime branch: pinned commit. The same commit supplies both the Python
+# wheel (Python adapter + turn loop) and the `h2-native` Rust binary documented
+# in docs/native.md. Bump the ref to move the harness.
+ARG HARNESS2_REF=9ada1061a177511aee5526bfb08df98a173d8aca
+
+# ---------------------------------------------------------------------------
+# Stage 1: compile the Rust native runtime (h2-native). Its own stage so the
+# host image stays free of the Rust toolchain and crate sources. The binary is
+# a glibc (bookworm) build; the host base is Debian 13 with a newer glibc, so
+# it runs there unchanged. `--locked` uses the branch's Cargo.lock.
+FROM ${RUST_BUILDER_IMAGE} AS h2native
+ARG HARNESS2_REF
+RUN set -eu; \
+    mkdir -p /src; \
+    curl -fsSL -o /tmp/h2.tar.gz \
+      "https://github.com/djdanielsson/self-updating-harness-omnigent/archive/${HARNESS2_REF}.tar.gz"; \
+    tar xzf /tmp/h2.tar.gz -C /src --strip-components=1; \
+    rm -f /tmp/h2.tar.gz; \
+    cargo build --locked --release --manifest-path /src/native/Cargo.toml; \
+    test -x /src/native/target/release/h2-native; \
+    /src/native/target/release/h2-native --version
+
+FROM ${HOST_BASE_IMAGE}
+
+# Re-declare the global build args inside this stage; a stage only sees the
+# ARGs declared after its own FROM.
 ARG INSTALL_SCRIPT_REF=main
 ARG OPENCODE_VERSION=2.0.32
 
@@ -117,6 +147,34 @@ RUN /opt/venv/bin/python /tmp/subscription-codex-host.py && rm -f /tmp/subscript
 # OMNIGENT_OPENCODE_PERMISSION=ask; the trade-off is documented in the patch.
 COPY patches/opencode-no-ask.py /tmp/opencode-no-ask.py
 RUN /opt/venv/bin/python /tmp/opencode-no-ask.py && rm -f /tmp/opencode-no-ask.py
+
+# ---------------------------------------------------------------------------
+# Custom harness: Harness² (harness2-omnigent, rust-runtime branch). Three
+# pieces, all required:
+#   1. the Python package installed into the runner's own /opt/venv, so the
+#      runner registry resolves omnigent.community.harness.harness2.app from
+#      the omnigent.community.harness entry point;
+#   2. the `h2-native` Rust loop binary on PATH, referenced by the runner's
+#      H2_NATIVE_CORE (docs/native.md); it needs no Python interpreter;
+#   3. `harness2` in the tunnel hello frame (patches/harness2-host.py), and a
+#      build-time assertion that the wheel + plugin really resolve here.
+# Runner env (H2_BASE_URL/H2_MODEL/H2_API_KEY/H2_HEADERS/H2_NATIVE_CORE) comes
+# from the omnigent-runner-llm Secret, not the image.
+ARG HARNESS2_REF
+COPY --from=h2native /src/src /tmp/h2/src
+COPY --from=h2native /src/pyproject.toml /src/README.md /tmp/h2/
+RUN set -eu; \
+    /opt/venv/bin/pip install --no-cache-dir /tmp/h2; \
+    rm -rf /tmp/h2; \
+    /opt/venv/bin/python -c "import omnigent.community.harness.harness2.app; from omnigent.harness_plugins import harness_modules; assert harness_modules().get('harness2') == 'omnigent.community.harness.harness2.app'; print('harness2 plugin installed')"
+COPY --from=h2native /src/native/target/release/h2-native /usr/local/bin/h2-native
+COPY patches/harness2-host.py /tmp/harness2-host.py
+RUN /opt/venv/bin/python /tmp/harness2-host.py && rm -f /tmp/harness2-host.py
+RUN set -eu; \
+    test -x /usr/local/bin/h2-native; \
+    /usr/local/bin/h2-native --version; \
+    setpriv --reuid=sandbox --regid=sandbox --clear-groups env HOME=/sandbox \
+      /usr/local/bin/h2-native --version
 
 # Everything below is `omnigent` PATH/filesystem-policy dependant, unchanged
 # from the base image: the host runs as uid 1000660000 with HOME=/home/omnigent
