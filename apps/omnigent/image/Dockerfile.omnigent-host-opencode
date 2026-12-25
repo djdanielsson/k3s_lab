@@ -36,7 +36,7 @@ ARG OPENCODE_VERSION=2.0.32
 # rust-runtime branch: pinned commit. The same commit supplies both the Python
 # wheel (Python adapter + turn loop) and the `h2-native` Rust binary documented
 # in docs/native.md. Bump the ref to move the harness.
-ARG HARNESS2_REF=d1c37c1130dd7c4a09258c3867bd9d0c5ef2df79
+ARG HARNESS2_REF=8b1de09e7385395980532ee00bee1bc8ec90f56c
 
 # ---------------------------------------------------------------------------
 # Stage 1: compile the Rust native runtime (h2-native). Its own stage so the
