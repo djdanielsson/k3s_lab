@@ -36,7 +36,7 @@ ARG OPENCODE_VERSION=2.0.32
 # rust-runtime branch: pinned commit. The same commit supplies both the Python
 # wheel (Python adapter + turn loop) and the `h2-native` Rust binary documented
 # in docs/native.md. Bump the ref to move the harness.
-ARG HARNESS2_REF=fe372bd945e17e4fee01b156e9559c22cd8d4970
+ARG HARNESS2_REF=d1c37c1130dd7c4a09258c3867bd9d0c5ef2df79
 
 # ---------------------------------------------------------------------------
 # Stage 1: compile the Rust native runtime (h2-native). Its own stage so the
@@ -179,7 +179,9 @@ RUN /opt/venv/bin/python /tmp/harness2-host.py && rm -f /tmp/harness2-host.py
 RUN set -eu; \
     /opt/venv/bin/python -m harness2.install_omnigent_terminal --install; \
     grep -q "from harness2.omnigent_terminal import prepare_pane" \
-      /opt/venv/lib/python3.12/site-packages/omnigent/runner/native/orchestration.py
+      /opt/venv/lib/python3.12/site-packages/omnigent/runner/native/orchestration.py; \
+    grep -q 'harness == "harness2"' \
+      /opt/venv/lib/python3.12/site-packages/omnigent/runner/model_option_routes.py
 RUN set -eu; \
     test -x /usr/local/bin/h2-native; \
     /usr/local/bin/h2-native --version; \

@@ -63,11 +63,11 @@ data:
         # Python plugin in /opt/venv, h2-native on /usr/local/bin, hello-frame
         # advertisement), so the running sandbox image must be addressable for
         # rollback. Digest:
-        # sha256:05517b94da3feaf88901f3e0c93f644ac074d5004cc66535816d3d098118d148
-        # (v0.27.0-sub2: harness2-omnigent rust-runtime @ fe372bd — adds the
-        # Ratatui Terminal-tab hook; previous v0.27.0-sub1 digest
-        # sha256:6ebaea04fcaecf5037898d2ea4c9f1b50fbbfc05ad2823fd93ac90730e1f731c)
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub2
+        # sha256:66e02c2661b4c34e0276ce287be8847d31654737356ff17ef1c039977f517bfc
+        # (v0.27.0-sub3: harness2-omnigent rust-runtime @ d1c37c1 — hosted
+        # terminal commands + runner model catalog; previous v0.27.0-sub2
+        # digest sha256:05517b94da3feaf88901f3e0c93f644ac074d5004cc66535816d3d098118d148)
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub3
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.

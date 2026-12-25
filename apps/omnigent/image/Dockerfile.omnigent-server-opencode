@@ -92,7 +92,7 @@ RUN /opt/venv/bin/python /tmp/codex-catalog-metadata.py
 # server dies at startup in thread_pool_watchdog). Move the module into the
 # repo tree's community/harness dir and delete the namespace dir; the dist-info
 # (entry point metadata) stays in site-packages.
-ARG HARNESS2_REF=fe372bd945e17e4fee01b156e9559c22cd8d4970
+ARG HARNESS2_REF=d1c37c1130dd7c4a09258c3867bd9d0c5ef2df79
 RUN set -eu; \
     mkdir -p /tmp/h2; \
     curl -fsSL "https://github.com/djdanielsson/self-updating-harness-omnigent/archive/${HARNESS2_REF}.tar.gz" \
@@ -103,6 +103,19 @@ RUN set -eu; \
     cp -r "$H2SITE/omnigent/community/harness/harness2" /build/omnigent/community/harness/harness2; \
     rm -rf "$H2SITE/omnigent"; \
     /opt/venv/bin/python -c "import omnigent; assert omnigent.__file__ == '/build/omnigent/__init__.py', omnigent.__file__; from omnigent.harness_plugins import harness_modules, harness_catalog; import omnigent.community.harness.harness2.app; assert harness_modules().get('harness2') == 'omnigent.community.harness.harness2.app'; assert any(r['id'] == 'harness2' for r in harness_catalog()); print('harness2 registered in harness catalog')"
+
+# Web model picker for harness2 sessions (docs/omnigent.md). The harness
+# installer locates Omnigent through dist.locate_file, but this server is an
+# EDITABLE install rooted at /build/omnigent, so locate_file points at a
+# non-existent site-packages path. A symlink during the step gives it the
+# server sources; it is removed again so the editable finder stays in charge
+# at runtime. The step edits server/routes/_sessions/orchestration.py.
+RUN set -eu; \
+    SITE=/opt/venv/lib/python3.12/site-packages; \
+    ln -sfn /build/omnigent "$SITE/omnigent"; \
+    /opt/venv/bin/python -m harness2.install_omnigent_terminal --server --install; \
+    rm -f "$SITE/omnigent"; \
+    grep -q 'harness != "harness2"' /build/omnigent/server/routes/_sessions/orchestration.py
 
 # Prove BOTH assertions against the built image: the catalog has an
 # opencode-native row, and the Vault cipher is wired (hvac importable, client
