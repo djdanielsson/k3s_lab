@@ -1243,8 +1243,10 @@ def start_api_server(
     broker, allowlist_loader, token, host="0.0.0.0",
     port=DEFAULT_API_PORT, wait_seconds=CLI_WAIT_SECONDS, poll_interval=1.0,
 ):
-    if not token:
-        return None
+    # Always listen, even with an empty token: /healthz must keep the pod
+    # Ready so the controller (and therefore expiry) keeps running, while
+    # ShareApi.authorized() rejects every other request because the
+    # configured token is empty. Fail closed on authorization, not liveness.
     server = ShareHTTPServer((host, port), ShareRequestHandler)
     server.api = ShareApi(
         broker, allowlist_loader, token,
@@ -1273,7 +1275,10 @@ def api_port_from_env():
 def start_api_from_env(broker, allowlist_loader):
     token = os.environ.get("SHARE_API_TOKEN", "")
     if not token:
-        return None
+        log.warning(
+            "SHARE_API_TOKEN is empty; the share API will reject every request "
+            "except /healthz until the Secret share-broker-api is populated"
+        )
     return start_api_server(broker, allowlist_loader, token, port=api_port_from_env())
 
 
@@ -1289,15 +1294,12 @@ def run_reconcile(loop=False, interval=20.0):
     if not loop:
         broker.reconcile_once()
         return 0
-    if not os.environ.get("SHARE_API_TOKEN", ""):
-        log.info("HTTP API disabled: SHARE_API_TOKEN is not set")
-    else:
-        try:
-            server = start_api_from_env(broker, allowlist_loader)
-            if server is not None:
-                log.info("share API listening on 0.0.0.0:%s", server.server_address[1])
-        except (BrokerError, OSError) as error:
-            log.warning("share API failed to start: %s", safe_error(error))
+    try:
+        server = start_api_from_env(broker, allowlist_loader)
+        if server is not None:
+            log.info("share API listening on 0.0.0.0:%s", server.server_address[1])
+    except (BrokerError, OSError) as error:
+        log.warning("share API failed to start: %s", safe_error(error))
     log.info("share broker starting (tick %.0fs)", interval)
     while True:
         try:

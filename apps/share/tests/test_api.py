@@ -160,16 +160,39 @@ class ApiAuth(ApiTestBase):
             self.assertEqual(status, 401)
             self.assertEqual(payload, {"error": "unauthorized"})
 
-    def test_api_is_not_started_without_token(self):
-        self.assertIsNone(
-            share.start_api_server(self.broker, lambda: ALLOWLIST, "")
+    def test_api_without_configured_token_rejects_requests_but_stays_healthy(self):
+        # Liveness must not depend on the API token: the controller has to keep
+        # running (and expiring shares) even when the token Secret is empty.
+        server = share.start_api_server(
+            self.broker, lambda: ALLOWLIST, "", host="127.0.0.1", port=0,
+            wait_seconds=0.05, poll_interval=0.01,
         )
+        self.assertIsNotNone(server)
+        try:
+            port = server.server_address[1]
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/healthz", timeout=5
+            ) as response:
+                self.assertEqual(response.status, 200)
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{port}/shares",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request, timeout=5)
+            self.assertEqual(raised.exception.code, 401)
+        finally:
+            server.shutdown()
+            server.server_close()
+
         env = dict(os.environ)
         env.pop("SHARE_API_TOKEN", None)
+        env["SHARE_API_PORT"] = "0"
         with mock.patch.dict(os.environ, env, clear=True):
-            self.assertIsNone(
-                share.start_api_from_env(self.broker, lambda: ALLOWLIST)
-            )
+            server = share.start_api_from_env(self.broker, lambda: ALLOWLIST)
+            self.assertIsNotNone(server)
+            server.shutdown()
+            server.server_close()
 
 
 class ApiEndpoints(ApiTestBase):

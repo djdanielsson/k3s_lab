@@ -115,9 +115,11 @@ The token is the Vaultwarden item `k3s/share-broker` custom field `API_TOKEN`.
 The `share-broker-api` ExternalSecret (store `bitwarden-fields`) syncs it into
 Secret `share-broker-api` in namespace `share` under key `token`; the
 Deployment wires that key into `SHARE_API_TOKEN`. If the token env var is
-unset/empty, the HTTP server does not start (fail closed) and reconciliation
-still runs. Tokens and auth keys are never logged or returned by list
-endpoints.
+unset/empty the server still listens and `/healthz` stays 200 (so the pod's
+probes pass and the controller keeps expiring shares), but `authorized()`
+rejects every other request with 401. Authorization fails closed; liveness
+and expiry do not depend on it. Tokens and auth keys are never logged or
+returned by list endpoints.
 
 **Client rule (Hermes / future UI):** read the token from Secret
 `share-broker-api` key `token` in the cluster and use it only in the
