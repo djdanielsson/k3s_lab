@@ -12,6 +12,8 @@ import argparse
 import base64
 import copy
 from datetime import datetime, timezone
+import hmac
+import http.server
 import json
 import logging
 import os
@@ -20,6 +22,7 @@ import re
 import secrets
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -32,6 +35,8 @@ MIN_HOURS = 1
 MAX_HOURS = 72
 KEY_EXPIRY_GRACE_SECONDS = 600
 CLI_WAIT_SECONDS = 60
+MAX_BODY_BYTES = 64 * 1024
+DEFAULT_API_PORT = 8080
 TAILSCALE_API = "https://api.tailscale.com/api/v2"
 TAILSCALE_TOKEN_URL = TAILSCALE_API + "/oauth/token"
 DEFAULT_ALLOWLIST_PATH = "/etc/share/apps.json"
@@ -487,17 +492,20 @@ class Broker:
         self.tailscale = tailscale
         self.allowlist_loader = allowlist_loader
         self.now_fn = now_fn
+        # Reconcile passes and API mutations share the same clients; serialize them.
+        self.lock = threading.Lock()
 
     def reconcile_once(self):
-        allowlist = self.allowlist_loader()
-        now = self.now_fn()
-        for share in self.kube.list_shares():
-            try:
-                self.reconcile_share(share, allowlist, now)
-            except Exception as error:
-                name = (share.get("metadata") or {}).get("name", "?")
-                log.warning("share %s reconcile failed: %s", name, safe_error(error))
-        self.sweep(allowlist)
+        with self.lock:
+            allowlist = self.allowlist_loader()
+            now = self.now_fn()
+            for share in self.kube.list_shares():
+                try:
+                    self.reconcile_share(share, allowlist, now)
+                except Exception as error:
+                    name = (share.get("metadata") or {}).get("name", "?")
+                    log.warning("share %s reconcile failed: %s", name, safe_error(error))
+            self.sweep(allowlist)
 
     def reconcile_share(self, share, allowlist, now):
         metadata = share.get("metadata") or {}
@@ -748,7 +756,7 @@ def allowlist_path():
     return os.environ.get("SHARE_APPS_PATH", DEFAULT_ALLOWLIST_PATH)
 
 
-def wait_for_share(kube, name, desired, deadline_seconds=CLI_WAIT_SECONDS):
+def wait_for_share(kube, name, desired, deadline_seconds=CLI_WAIT_SECONDS, poll_interval=1.0):
     deadline = time.monotonic() + deadline_seconds
     last_status = {}
     while time.monotonic() < deadline:
@@ -757,28 +765,29 @@ def wait_for_share(kube, name, desired, deadline_seconds=CLI_WAIT_SECONDS):
             last_status = share.get("status") or {}
             if last_status.get("state") == desired:
                 return share, None
-        time.sleep(1.0)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(poll_interval, remaining))
     return None, last_status
 
 
-def cmd_create(args):
-    allowlist = load_allowlist(allowlist_path())
+def build_share_spec(app, recipient, hours, note=None):
     spec = {
-        "app": args.app,
-        "recipient": args.recipient,
-        "hours": args.hours,
+        "app": app,
+        "recipient": recipient,
+        "hours": hours,
         "revoked": False,
     }
-    if args.note:
-        spec["note"] = args.note
-    try:
-        validate_share_spec(spec, allowlist)
-    except ValueError as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 1
+    if note is not None and note != "":
+        spec["note"] = note
+    return spec
 
-    kube = build_kube()
-    name = f"share-{secrets.token_hex(4)}"
+
+def create_share_record(kube, allowlist, spec, name=None):
+    """Validate the spec and create its Share CR; returns the share name."""
+    validate_share_spec(spec, allowlist)
+    name = name or f"share-{secrets.token_hex(4)}"
     manifest = {
         "apiVersion": f"{API_GROUP}/{API_VERSION}",
         "kind": "Share",
@@ -790,6 +799,60 @@ def cmd_create(args):
         "spec": spec,
     }
     kube.create_share(manifest)
+    return name
+
+
+def active_share_command(kube, share, name, recipient):
+    status = share.get("status") or {}
+    share_id = status.get("shareId") or derive_share_id(name)
+    secret = kube.get_secret(secret_name(share_id))
+    if not secret:
+        return None
+    values = decode_secret(secret)
+    return values.get("joinCommand") or join_command(
+        values.get("authkey", ""), share_id, recipient
+    )
+
+
+def revoke_share_record(kube, name):
+    if not kube.get_share(name):
+        return False
+    kube.patch_share(name, {"spec": {"revoked": True}})
+    return True
+
+
+def revoke_live_shares(kube):
+    shares = kube.list_shares()
+    revoked = []
+    errors = []
+    for share in shares:
+        metadata = share.get("metadata") or {}
+        spec = share.get("spec") or {}
+        status = share.get("status") or {}
+        name = metadata.get("name")
+        if not name or spec.get("revoked") is True:
+            continue
+        if status.get("state") in ("Expired", "Revoked"):
+            continue
+        try:
+            kube.patch_share(name, {"spec": {"revoked": True}})
+            revoked.append(name)
+        except Exception as error:
+            errors.append((name, safe_error(error)))
+    return revoked, errors
+
+
+def cmd_create(args):
+    allowlist = load_allowlist(allowlist_path())
+    spec = build_share_spec(args.app, args.recipient, args.hours, args.note or None)
+    try:
+        validate_share_spec(spec, allowlist)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+    kube = build_kube()
+    name = create_share_record(kube, allowlist, spec)
     share, last_status = wait_for_share(kube, name, "Active")
     if share is None:
         state = last_status.get("state", "Pending")
@@ -797,15 +860,10 @@ def cmd_create(args):
         print(f"error: share {name} is {state}: {message}", file=sys.stderr)
         return 1
     status = share.get("status") or {}
-    share_id = status.get("shareId") or derive_share_id(name)
-    secret = kube.get_secret(secret_name(share_id))
-    if not secret:
+    command = active_share_command(kube, share, name, args.recipient)
+    if command is None:
         print(f"error: share {name} is active but its key Secret is missing", file=sys.stderr)
         return 1
-    values = decode_secret(secret)
-    command = values.get("joinCommand") or join_command(
-        values.get("authkey", ""), share_id, args.recipient
-    )
     print(f"Share {name} created for {args.recipient} ({args.app}); expires {status.get('expiresAt')}")
     print(command)
     return 0
@@ -870,10 +928,9 @@ def cmd_show(args):
 
 def cmd_revoke(args):
     kube = build_kube()
-    if not kube.get_share(args.name):
+    if not revoke_share_record(kube, args.name):
         print(f"error: share {args.name} not found", file=sys.stderr)
         return 1
-    kube.patch_share(args.name, {"spec": {"revoked": True}})
     share, last_status = wait_for_share(kube, args.name, "Revoked")
     if share is None:
         state = last_status.get("state", "Pending")
@@ -886,28 +943,14 @@ def cmd_revoke(args):
 
 def cmd_revoke_all(_args):
     kube = build_kube()
-    shares = kube.list_shares()
-    revoked = []
-    failed = 0
-    for share in shares:
-        metadata = share.get("metadata") or {}
-        spec = share.get("spec") or {}
-        status = share.get("status") or {}
-        name = metadata.get("name")
-        if not name or spec.get("revoked") is True:
-            continue
-        if status.get("state") in ("Expired", "Revoked"):
-            continue
-        try:
-            kube.patch_share(name, {"spec": {"revoked": True}})
-            revoked.append(name)
-            print(f"Revocation requested for {name}")
-        except Exception as error:
-            failed += 1
-            print(f"error: could not revoke {name}: {safe_error(error)}", file=sys.stderr)
-    if not revoked and not failed:
+    revoked, errors = revoke_live_shares(kube)
+    for name in revoked:
+        print(f"Revocation requested for {name}")
+    for name, message in errors:
+        print(f"error: could not revoke {name}: {message}", file=sys.stderr)
+    if not revoked and not errors:
         print("No live shares to revoke.")
-    return 1 if failed else 0
+    return 1 if errors else 0
 
 
 def cmd_apps(_args):
@@ -927,6 +970,313 @@ def cmd_apps(_args):
     return 0
 
 
+def _bearer_token(headers):
+    value = None
+    if headers is not None:
+        value = headers.get("Authorization")
+        if value is None:
+            value = headers.get("authorization")
+    if not isinstance(value, str):
+        return None
+    scheme, _, presented = value.partition(" ")
+    if scheme.lower() != "bearer" or not presented:
+        return None
+    return presented
+
+
+def _error_status(error):
+    if isinstance(error, ValueError):
+        return 400
+    if isinstance(error, ApiError) and error.status in (400, 404, 409):
+        return error.status
+    return 500
+
+
+class ShareApi:
+    """Thin JSON API over the same Broker/KubeClient operations as the CLI."""
+
+    def __init__(
+        self, broker, allowlist_loader, token,
+        wait_seconds=CLI_WAIT_SECONDS, poll_interval=1.0,
+    ):
+        self.broker = broker
+        self.allowlist_loader = allowlist_loader
+        self.token = token
+        self.wait_seconds = wait_seconds
+        self.poll_interval = poll_interval
+
+    def authorized(self, headers):
+        if not self.token:
+            return False
+        presented = _bearer_token(headers)
+        if presented is None:
+            return False
+        return hmac.compare_digest(presented.encode(), self.token.encode())
+
+    def dispatch(self, method, path, headers, body=b""):
+        path = path.split("?", 1)[0]
+        if path == "/healthz" and method == "GET":
+            return 200, {"ok": True}
+        if not self.authorized(headers):
+            return 401, {"error": "unauthorized"}
+        if len(body) > MAX_BODY_BYTES:
+            return 413, {"error": "request body too large"}
+        if path == "/healthz":
+            return 405, {"error": "method not allowed"}
+        if path == "/apps":
+            if method != "GET":
+                return 405, {"error": "method not allowed"}
+            return self._apps()
+        if path == "/shares":
+            if method == "GET":
+                return self._list_shares()
+            if method == "POST":
+                return self._create_share(body)
+            return 405, {"error": "method not allowed"}
+        if path == "/shares/revoke-all":
+            if method != "POST":
+                return 405, {"error": "method not allowed"}
+            return self._revoke_all()
+        match = re.fullmatch(r"/shares/([^/]+)/revoke", path)
+        if match:
+            if method != "POST":
+                return 405, {"error": "method not allowed"}
+            return self._revoke(urllib.parse.unquote(match.group(1)))
+        return 404, {"error": "not found"}
+
+    def _apps(self):
+        try:
+            with self.broker.lock:
+                allowlist = self.allowlist_loader()
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error)}
+        return 200, {
+            "apps": [
+                {"app": app, "hostname": entry["hostname"]}
+                for app, entry in sorted(allowlist.items())
+            ]
+        }
+
+    def _list_shares(self):
+        try:
+            with self.broker.lock:
+                shares = self.broker.kube.list_shares()
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error)}
+        items = []
+        for share in shares:
+            metadata = share.get("metadata") or {}
+            spec = share.get("spec") or {}
+            status = share.get("status") or {}
+            items.append({
+                "name": metadata.get("name", ""),
+                "app": spec.get("app", ""),
+                "recipient": spec.get("recipient", ""),
+                "state": status.get("state", ""),
+                "createdAt": status.get("createdAt", ""),
+                "expiresAt": status.get("expiresAt", ""),
+                "note": spec.get("note", ""),
+            })
+        return 200, {"shares": items}
+
+    def _create_share(self, body):
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return 400, {"error": "invalid JSON body"}
+        if not isinstance(data, dict):
+            return 400, {"error": "JSON body must be an object"}
+        spec = build_share_spec(
+            data.get("app"),
+            data.get("recipient"),
+            data.get("hours"),
+            data.get("note") if "note" in data else None,
+        )
+        try:
+            with self.broker.lock:
+                allowlist = self.allowlist_loader()
+                name = create_share_record(self.broker.kube, allowlist, spec)
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error)}
+        try:
+            share, last_status = wait_for_share(
+                self.broker.kube, name, "Active",
+                self.wait_seconds, self.poll_interval,
+            )
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error), "name": name}
+        if share is None:
+            state = last_status.get("state", "Pending")
+            message = last_status.get("message") or "timed out waiting for the controller"
+            return 504, {
+                "error": f"share {name} is {state}: {message}",
+                "name": name,
+                "state": state,
+            }
+        try:
+            with self.broker.lock:
+                command = active_share_command(
+                    self.broker.kube, share, name, spec["recipient"]
+                )
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error), "name": name}
+        if command is None:
+            return 500, {
+                "error": f"share {name} is active but its key Secret is missing",
+                "name": name,
+            }
+        status = share.get("status") or {}
+        return 201, {
+            "name": name,
+            "app": spec["app"],
+            "recipient": spec["recipient"],
+            "expiresAt": status.get("expiresAt", ""),
+            "hostname": status.get("hostname", ""),
+            "joinCommand": command,
+        }
+
+    def _revoke(self, name):
+        try:
+            with self.broker.lock:
+                found = revoke_share_record(self.broker.kube, name)
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error)}
+        if not found:
+            return 404, {"error": f"share {name} not found"}
+        return 202, {"name": name, "revoked": True}
+
+    def _revoke_all(self):
+        try:
+            with self.broker.lock:
+                revoked, errors = revoke_live_shares(self.broker.kube)
+        except Exception as error:
+            return _error_status(error), {"error": safe_error(error)}
+        if errors:
+            name, message = errors[0]
+            return 500, {
+                "error": f"could not revoke {name}: {message}",
+                "revoked": revoked,
+            }
+        return 200, {"revoked": revoked}
+
+
+class ShareRequestHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+    def _read_body(self):
+        length_header = self.headers.get("Content-Length")
+        if not length_header:
+            return b"", None
+        try:
+            length = int(length_header)
+        except (TypeError, ValueError):
+            return b"", (400, {"error": "invalid Content-Length"})
+        if length < 0:
+            return b"", (400, {"error": "invalid Content-Length"})
+        if length > MAX_BODY_BYTES:
+            self.close_connection = True
+            return b"", (413, {"error": "request body too large"})
+        body = self.rfile.read(length)
+        if len(body) != length:
+            return b"", (400, {"error": "incomplete request body"})
+        return body, None
+
+    def _respond(self, status, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            try:
+                self.wfile.write(body)
+            except BrokenPipeError:
+                pass
+        log.info("%s %s %d", self.command, self.path.split("?", 1)[0], status)
+
+    def _handle(self, method):
+        api = self.server.api
+        path = self.path.split("?", 1)[0]
+        if not (path == "/healthz" and method == "GET") and not api.authorized(self.headers):
+            self._respond(401, {"error": "unauthorized"})
+            return
+        body, error = self._read_body()
+        if error is not None:
+            self._respond(*error)
+            return
+        try:
+            status, payload = api.dispatch(method, self.path, self.headers, body)
+        except Exception as error:
+            log.warning("API request failed: %s", safe_error(error))
+            status, payload = 500, {"error": "internal server error"}
+        self._respond(status, payload)
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def do_PUT(self):
+        self._handle("PUT")
+
+    def do_DELETE(self):
+        self._handle("DELETE")
+
+    def do_PATCH(self):
+        self._handle("PATCH")
+
+    def do_OPTIONS(self):
+        self._handle("OPTIONS")
+
+    def do_HEAD(self):
+        self._handle("HEAD")
+
+
+class ShareHTTPServer(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def start_api_server(
+    broker, allowlist_loader, token, host="0.0.0.0",
+    port=DEFAULT_API_PORT, wait_seconds=CLI_WAIT_SECONDS, poll_interval=1.0,
+):
+    if not token:
+        return None
+    server = ShareHTTPServer((host, port), ShareRequestHandler)
+    server.api = ShareApi(
+        broker, allowlist_loader, token,
+        wait_seconds=wait_seconds, poll_interval=poll_interval,
+    )
+    thread = threading.Thread(
+        target=lambda: server.serve_forever(poll_interval=0.1),
+        name="share-api",
+        daemon=True,
+    )
+    thread.start()
+    return server
+
+
+def api_port_from_env():
+    raw = os.environ.get("SHARE_API_PORT", str(DEFAULT_API_PORT))
+    try:
+        port = int(raw)
+    except (TypeError, ValueError):
+        raise BrokerError("SHARE_API_PORT must be an integer") from None
+    if not 0 <= port <= 65535:
+        raise BrokerError("SHARE_API_PORT is out of range")
+    return port
+
+
+def start_api_from_env(broker, allowlist_loader):
+    token = os.environ.get("SHARE_API_TOKEN", "")
+    if not token:
+        return None
+    return start_api_server(broker, allowlist_loader, token, port=api_port_from_env())
+
+
 def run_reconcile(loop=False, interval=20.0):
     logging.basicConfig(
         level=logging.INFO,
@@ -934,10 +1284,20 @@ def run_reconcile(loop=False, interval=20.0):
     )
     kube = build_kube()
     tailscale = build_tailscale()
-    broker = Broker(kube, tailscale, lambda: load_allowlist(allowlist_path()))
+    allowlist_loader = lambda: load_allowlist(allowlist_path())
+    broker = Broker(kube, tailscale, allowlist_loader)
     if not loop:
         broker.reconcile_once()
         return 0
+    if not os.environ.get("SHARE_API_TOKEN", ""):
+        log.info("HTTP API disabled: SHARE_API_TOKEN is not set")
+    else:
+        try:
+            server = start_api_from_env(broker, allowlist_loader)
+            if server is not None:
+                log.info("share API listening on 0.0.0.0:%s", server.server_address[1])
+        except (BrokerError, OSError) as error:
+            log.warning("share API failed to start: %s", safe_error(error))
     log.info("share broker starting (tick %.0fs)", interval)
     while True:
         try:
