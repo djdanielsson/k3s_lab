@@ -63,12 +63,12 @@ data:
         # Python plugin in /opt/venv, h2-native on /usr/local/bin, hello-frame
         # advertisement), so the running sandbox image must be addressable for
         # rollback. Digest:
-        # sha256:344cb5bd4eac40a9d355b695312d497f984d10693a6d1483aafcf51e2bf73f5e
-        # (v0.27.0-sub5: harness2-omnigent rust-runtime @ 975e71b — no default
-        # model response cap (opt into one via H2_MAX_TURNS / H2_CONFIG TOML);
-        # previous v0.27.0-sub4 digest
-        # sha256:b4d53f0cb87bddddaf1c5407c7e02a1709ebc491c08d1196e00a83527a39aba7)
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub5
+        # sha256:e36f2aef677c80c1f1a23161e78dffb0255addf7ade3cce68f37530256409caf
+        # (v0.27.0-sub6: harness2-omnigent rust-runtime @ 1d9eee3 — local tool
+        # validation errors surfaced + propose_patch documents its `base`
+        # field; previous v0.27.0-sub5 digest
+        # sha256:344cb5bd4eac40a9d355b695312d497f984d10693a6d1483aafcf51e2bf73f5e)
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub6
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.
