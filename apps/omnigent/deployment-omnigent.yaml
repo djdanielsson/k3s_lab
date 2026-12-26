@@ -109,7 +109,12 @@ spec:
           # (local-tool validation errors are surfaced; propose_patch names
           # the `base` field). Digest:
           # sha256:c37c4f099998d4d3682b0e15e8fdb5750c17bd0b00fa4ee945d53fa9f7d32b99
-          image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub6
+          # v0.27.0-sub7 tracks harness2-omnigent rust-runtime @ a54ed91
+          # (full AGENTS.md + CLAUDE.md instruction loading; .agents readable;
+          # in-workspace directory symlinks; configurable check timeouts/env).
+          # Digest:
+          # sha256:82ea4f2681a5733ed2ffe6fd121957ea24777a0ec331774887c0af2685d9d41f
+          image: registry.registry.svc:5000/omnigent-server-opencode:v0.27.0-sub7
           imagePullPolicy: Always
           env:
             - name: OMNIGENT_CONFIG

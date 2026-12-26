@@ -68,7 +68,12 @@ data:
         # validation errors surfaced + propose_patch documents its `base`
         # field; previous v0.27.0-sub5 digest
         # sha256:344cb5bd4eac40a9d355b695312d497f984d10693a6d1483aafcf51e2bf73f5e)
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub6
+        # v0.27.0-sub7: harness2-omnigent rust-runtime @ a54ed91 — full
+        # AGENTS.md + CLAUDE.md instruction loading, readable .agents, bounded
+        # in-workspace directory symlinks, configurable check timeouts/env.
+        # Digest:
+        # sha256:fe2ae5bc742f34203724626695c44318b5373d4ffbbcce17373d5a4a7048050b
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub7
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.
