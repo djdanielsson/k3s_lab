@@ -1,0 +1,18 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: share-churchprayer
+  namespace: churchprayer
+  annotations:
+    tailscale.com/tags: "tag:k3s,tag:share-churchprayer"
+    gethomepage.dev/enabled: "false"
+spec:
+  ingressClassName: tailscale
+  tls:
+    - hosts:
+        - share-churchprayer.tail7f3c08.ts.net
+  defaultBackend:
+    service:
+      name: churchprayer
+      port:
+        number: 80

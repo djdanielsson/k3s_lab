@@ -1,0 +1,35 @@
+# The shareable-app allowlist. The controller refuses any Share whose spec.app
+# is not a key here; this ConfigMap is the "physically cannot share anything
+# else" boundary. Values mirror the tailnet ACL tags and share Ingresses in
+# apps/share/ingresses.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: share-apps
+  namespace: share
+  labels:
+    app: share-broker
+data:
+  apps.json: |
+    {
+      "caretrack": {
+        "guestTag": "tag:guest-caretrack",
+        "shareTag": "tag:share-caretrack",
+        "hostname": "share-caretrack.tail7f3c08.ts.net"
+      },
+      "flock-health": {
+        "guestTag": "tag:guest-flock-health",
+        "shareTag": "tag:share-flock-health",
+        "hostname": "share-flock-health.tail7f3c08.ts.net"
+      },
+      "churchprayer": {
+        "guestTag": "tag:guest-churchprayer",
+        "shareTag": "tag:share-churchprayer",
+        "hostname": "share-churchprayer.tail7f3c08.ts.net"
+      },
+      "onechurchui": {
+        "guestTag": "tag:guest-onechurchui",
+        "shareTag": "tag:share-onechurchui",
+        "hostname": "share-onechurchui.tail7f3c08.ts.net"
+      }
+    }
