@@ -8,6 +8,7 @@ resources:
   - serviceaccount.yaml
   - rbac.yaml
   - deployment.yaml
+  - service.yaml
   - ingresses/share-caretrack.yaml
   - ingresses/share-flock-health.yaml
   - ingresses/share-churchprayer.yaml

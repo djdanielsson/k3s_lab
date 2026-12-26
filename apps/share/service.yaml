@@ -1,0 +1,19 @@
+# ClusterIP-only API for the share broker. Hermes and a future UI call this
+# from inside the cluster; never expose it through an Ingress or Tailscale
+# Funnel. Port 80 forwards to the broker's SHARE_API_PORT (8080).
+apiVersion: v1
+kind: Service
+metadata:
+  name: share-broker
+  namespace: share
+  labels:
+    app: share-broker
+spec:
+  type: ClusterIP
+  selector:
+    app: share-broker
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

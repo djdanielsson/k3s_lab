@@ -1,7 +1,10 @@
-# The share broker controller/CLI. The script is mounted from a ConfigMap into
-# /app/share.py; the allowlist ConfigMap is mounted at /etc/share/apps.json.
-# The CLI runs in this same pod with the same ServiceAccount:
+# The share broker controller/CLI and its in-cluster HTTP API. The script is
+# mounted from a ConfigMap into /app/share.py; the allowlist ConfigMap is
+# mounted at /etc/share/apps.json. The CLI runs in this same pod with the same
+# ServiceAccount:
 #   kubectl -n share exec deploy/share-broker -- python3 /app/share.py ...
+# The API listens on 8080 only when SHARE_API_TOKEN (Secret share-broker-api,
+# key token) is set; the Service share-broker exposes it as port 80.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -55,6 +58,29 @@ spec:
                 secretKeyRef:
                   name: share-broker-oauth
                   key: client_secret
+            - name: SHARE_API_PORT
+              value: "8080"
+            - name: SHARE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: share-broker-api
+                  key: token
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
           volumeMounts:
             - name: script
               mountPath: /app
