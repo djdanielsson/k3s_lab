@@ -73,7 +73,13 @@ data:
         # in-workspace directory symlinks, configurable check timeouts/env.
         # Digest:
         # sha256:fe2ae5bc742f34203724626695c44318b5373d4ffbbcce17373d5a4a7048050b
-        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub7
+        # v0.27.0-sub8: developer toolchains baked in for the repos the agents
+        # build/test (gcc/make, rustc+cargo+clippy, uv + Python 3.12/3.13,
+        # Node 22/24/26 with npm 12.2.1 + pnpm 12.31.0 selected per directory
+        # via .nvmrc/.node-version, OPA 1.17.1, PostgreSQL 17). See
+        # apps/omnigent/image/README.md "Host toolchains". Digest:
+        # sha256:2427a722755a8b06c771cb60a64b8114229e7a2d4c6493af5ee704da8407817d
+        image: registry.registry.svc:5000/omnigent-host-opencode:v0.27.0-sub8
         # One shared, persistent CODEX_HOME. `/home/omnigent` is a reserved
         # mount prefix in the provider's validation, so the claim cannot be
         # mounted over the runner's HOME; CODEX_HOME points at /mnt instead.
