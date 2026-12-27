@@ -1,0 +1,5 @@
+#!/bin/sh
+# npm wrapper: run the npm that belongs to the selected Node major.
+. /usr/local/lib/node-select.sh
+major=$(node_select_major)
+exec "/opt/node/$major/bin/npm" "$@"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Node wrapper: select the major for this directory (see node-select.sh).
+. /usr/local/lib/node-select.sh
+major=$(node_select_major)
+exec "/opt/node/$major/bin/node" "$@"

@@ -58,7 +58,10 @@ def context_b64(dockerfile: str | None = None, content: str | None = None) -> st
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name in os.listdir(HERE):
-            if not (name.startswith("Dockerfile.") or name == "patches"):
+            if not (
+                name.startswith("Dockerfile.")
+                or name in ("patches", "toolchains")
+            ):
                 continue
             path = os.path.join(HERE, name)
             if name == dockerfile and content is not None:

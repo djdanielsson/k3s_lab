@@ -1,0 +1,5 @@
+#!/bin/sh
+# npx wrapper: run the npx that belongs to the selected Node major.
+. /usr/local/lib/node-select.sh
+major=$(node_select_major)
+exec "/opt/node/$major/bin/npx" "$@"

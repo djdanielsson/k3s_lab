@@ -188,9 +188,172 @@ RUN set -eu; \
     setpriv --reuid=sandbox --regid=sandbox --clear-groups env HOME=/sandbox \
       /usr/local/bin/h2-native --version
 
+# ---------------------------------------------------------------------------
+# Developer toolchains for the repositories agents build and test here:
+# APME (Python 3.12/3.13 via uv + tox, Node 24, OPA 1.17.1, Postgres) and the
+# personal / kernel-konsulting repos — CareTrack, ChurchPrayer, Flock Health,
+# OneChurchUI, ComplianceFlow, GoodTip, PantryWise (Node 22/24/26, Prisma,
+# pnpm, Postgres) and mosaicterm (Rust stable).
+#
+# These are baked in at build time because the sandbox runs as uid 1000660000
+# (non-root) and cannot apt-get or write to /opt. Everything lives under /opt
+# and is surfaced on PATH: the runner mounts an emptyDir over /home/omnigent,
+# so anything installed there would be shadowed at runtime.
+#
+# Versions track the repos' own CI:
+#   Node 22.24.0  -> Flock Health (.nvmrc 22, engine-strict) + churchprayer CI
+#   Node 24.24.0  -> APME/GoodTip engines (default)
+#   Node 26.15.1  -> CareTrack CI
+#   npm 12.2.1    -> CareTrack CI installs it globally (supports all three)
+#   pnpm 12.31.0  -> ComplianceFlow CI resolves "latest"
+#   OPA 1.17.1    -> APME integration tests pin this version and sha256
+#   PostgreSQL 17 -> every kernel-konsulting repo's tests need a server
+ARG NODE_VERSIONS="22.24.0 24.24.0 26.15.1"
+ARG NPM_VERSION=12.2.1
+ARG PNPM_VERSION=12.31.0
+ARG OPA_VERSION=1.17.1
+ARG OPA_SHA256=3d4bb88482958d990351ec5d2f7558509992776bc473bc1b78d86d76cb993ca3
+ARG UV_VERSION=0.14.0
+ARG DEFAULT_NODE_MAJOR=24
+
+# Build toolchain + the native-build libraries those repos need: node-gyp and
+# Python sdists (gcc/g++/make), openssl-sys vendored for mosaicterm (libssl-dev,
+# perl is already in the base), Prisma engines (libssl3), Postgres headers.
+# policy-rc.d keeps the postgresql package from trying to start a service at
+# build time — the tests run their own initdb on a /tmp data dir.
+RUN set -eu; \
+    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; \
+    chmod 0755 /usr/sbin/policy-rc.d; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      build-essential gcc g++ make pkg-config \
+      libssl-dev libffi-dev libpq-dev libsqlite3-dev libyaml-dev \
+      zlib1g-dev liblzma-dev \
+      jq xz-utils zip unzip file \
+      postgresql-17 postgresql-client-17; \
+    rm -f /usr/sbin/policy-rc.d; \
+    rm -rf /var/lib/apt/lists/*; \
+    gcc --version | head -1; \
+    make --version | head -1; \
+    /usr/lib/postgresql/17/bin/postgres --version
+
+# uv (Python project/tool manager) with the interpreters APME's CI matrix uses
+# pre-downloaded. Pinned release tarball + vendor sha256 rather than the
+# astral.sh install script, which timed out under Kaniko. /opt/uv is handed to
+# the sandbox user so `uv python install` at runtime can still add a major
+# (e.g. 3.11) without root.
+RUN set -eu; \
+    export UV_PYTHON_INSTALL_DIR=/opt/uv/python; \
+    cd /tmp; \
+    curl -fsSL -O "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"; \
+    curl -fsSL -O "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz.sha256"; \
+    sha256sum -c uv-x86_64-unknown-linux-gnu.tar.gz.sha256; \
+    tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz; \
+    install -m 0755 uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv; \
+    install -m 0755 uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/uvx; \
+    rm -rf uv-x86_64-unknown-linux-gnu uv-x86_64-unknown-linux-gnu.tar.gz uv-x86_64-unknown-linux-gnu.tar.gz.sha256; \
+    cd /; \
+    /usr/local/bin/uv --version; \
+    /usr/local/bin/uvx --version; \
+    /usr/local/bin/uv python install 3.12 3.13; \
+    chown -R sandbox:sandbox /opt/uv; \
+    /usr/local/bin/uv python list --only-installed
+
+# Rust stable via rustup, system-wide under /opt/rust. RUSTUP_HOME stays
+# readable (root-owned, a+rX); CARGO_HOME is deliberately not set at runtime,
+# so cargo's registry cache goes to the writable $HOME rather than /opt.
+ENV RUSTUP_HOME=/opt/rust/rustup
+RUN set -eu; \
+    export PATH="/opt/rust/cargo/bin:${PATH}"; \
+    curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh; \
+    CARGO_HOME=/opt/rust/cargo sh /tmp/rustup-init.sh -y \
+      --no-modify-path --profile minimal --default-toolchain stable; \
+    rm -f /tmp/rustup-init.sh; \
+    rustup component add clippy rustfmt; \
+    chmod -R a+rX /opt/rust; \
+    rustc --version; \
+    cargo --version; \
+    cargo clippy --version; \
+    cargo fmt --version
+
+# Node majors co-installed under /opt/node/<major>, each with npm 12.2.1 and
+# pnpm. Checksums are verified against the official SHASUMS256.txt before
+# unpacking. This RUN deliberately runs before the wrappers are installed, so
+# `npm` here still resolves the base image's node while it upgrades itself.
+RUN set -eu; \
+    mkdir -p /opt/node; \
+    for v in ${NODE_VERSIONS}; do \
+      major=${v%%.*}; \
+      tarball="node-v${v}-linux-x64.tar.xz"; \
+      echo "== installing node ${v} as /opt/node/${major}"; \
+      curl -fsSL -o "/tmp/${tarball}" "https://nodejs.org/dist/v${v}/${tarball}"; \
+      curl -fsSL -o /tmp/SHASUMS256.txt "https://nodejs.org/dist/v${v}/SHASUMS256.txt"; \
+      (cd /tmp && grep " ${tarball}\$" SHASUMS256.txt | sha256sum -c -); \
+      rm -f /tmp/SHASUMS256.txt; \
+      mkdir -p "/opt/node/${major}"; \
+      tar -xJf "/tmp/${tarball}" -C "/opt/node/${major}" --strip-components=1; \
+      rm -f "/tmp/${tarball}"; \
+      "/opt/node/${major}/bin/node" --version; \
+      PATH="/opt/node/${major}/bin:${PATH}" "/opt/node/${major}/bin/npm" install -g \
+        "npm@${NPM_VERSION}" "pnpm@${PNPM_VERSION}" --no-audit --no-fund; \
+      PATH="/opt/node/${major}/bin:${PATH}" "/opt/node/${major}/bin/npm" --version; \
+    done; \
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack; \
+    rm -f /usr/local/bin/corepack /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx; \
+    chown -R sandbox:sandbox /opt/node
+
+# Node wrappers: pick the major per directory (nearest .nvmrc/.node-version,
+# else DEFAULT_NODE_MAJOR, overridable with SANDBOX_NODE_VERSION); see
+# toolchains/node-select.sh. Installed after the loops above so the base
+# image's node was still in place while npm upgraded itself.
+COPY toolchains/node-select.sh /usr/local/lib/node-select.sh
+COPY toolchains/node /usr/local/bin/node
+COPY toolchains/npm /usr/local/bin/npm
+COPY toolchains/npx /usr/local/bin/npx
+RUN set -eu; \
+    chmod 0755 /usr/local/lib/node-select.sh /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx; \
+    ln -sfn "/opt/node/${DEFAULT_NODE_MAJOR}/bin/pnpm" /usr/local/bin/pnpm; \
+    /usr/local/bin/node --version; \
+    /usr/local/bin/npm --version; \
+    /usr/local/bin/npx --version; \
+    /usr/local/bin/pnpm --version
+
+# OPA, pinned to the version and sha256 APME's integration test workflow uses.
+RUN set -eu; \
+    curl -fsSL -o /tmp/opa "https://github.com/open-policy-agent/opa/releases/download/v${OPA_VERSION}/opa_linux_amd64_static"; \
+    echo "${OPA_SHA256}  /tmp/opa" | sha256sum -c -; \
+    install -m 0755 /tmp/opa /usr/local/bin/opa; \
+    rm -f /tmp/opa; \
+    /usr/local/bin/opa version | head -2
+
+# Fix PATH for the toolchains that live outside the base image's PATH. The
+# Postgres bin dir is included so initdb/pg_ctl are callable by name.
+ENV PATH="/opt/rust/cargo/bin:/usr/lib/postgresql/17/bin:${PATH}"
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python
+ENV DEFAULT_NODE_MAJOR=24
+
+# Build-time validation, run as the sandbox user (the way an agent will):
+# version selection through the wrappers, a real gcc compile, cargo, uv, OPA
+# and the Node harness CLIs the sandbox actually launches. A failure here
+# fails the image instead of the first session. The script is a file in the
+# build context, not an inline quoting puzzle (see the Kaniko stdin trap above).
+COPY toolchains/validate-host.sh /usr/local/lib/validate-host.sh
+RUN set -eu; \
+    chmod 0755 /usr/local/lib/validate-host.sh; \
+    tmp=$(mktemp -d); \
+    chmod 0755 "$tmp"; \
+    mkdir -p "$tmp/pin22" "$tmp/pin26"; \
+    echo 22 > "$tmp/pin22/.nvmrc"; \
+    echo 26.15.1 > "$tmp/pin26/.node-version"; \
+    chown -R sandbox:sandbox "$tmp"; \
+    setpriv --reuid=sandbox --regid=sandbox --clear-groups env HOME=/home/omnigent \
+      /usr/local/lib/validate-host.sh "$tmp"; \
+    rm -rf "$tmp" /usr/local/lib/validate-host.sh
+
 # Everything below is `omnigent` PATH/filesystem-policy dependant, unchanged
 # from the base image: the host runs as uid 1000660000 with HOME=/home/omnigent
-# (see omnigent/onboarding/sandboxes/kubernetes.py). Nothing extra to install —
-# opencode is a static Node bundle on the shared /usr/local/bin.
+# (see omnigent/onboarding/sandboxes/kubernetes.py). opencode is a native ELF
+# on the shared /usr/local/bin; codex and pi are Node scripts, so they run
+# through the node wrapper (default major 24 — smoke-tested in the build).
 USER sandbox
 WORKDIR /home/omnigent
