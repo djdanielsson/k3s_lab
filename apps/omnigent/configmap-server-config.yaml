@@ -135,6 +135,7 @@ data:
               default_model: gpt-6-luna
               model_allowlist:
                 - gpt-6-luna
+                - gpt-6.2-sol
                 - gpt-6.1-sol
                 - gpt-6-sol
                 - gpt-6-astra
